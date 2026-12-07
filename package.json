@@ -1,0 +1,58 @@
+{
+  "name": "cfmcp",
+  "version": "0.0.0",
+  "description": "MCP server (stdio) for the CurseForge API: search Minecraft mods and modpacks, resolve dependencies, check mod lists and build modpack manifests",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "curseforge",
+    "minecraft",
+    "modpack",
+    "mods"
+  ],
+  "homepage": "https://github.com/mcm/cfmcp#readme",
+  "bugs": {
+    "url": "https://github.com/mcm/cfmcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mcm/cfmcp.git"
+  },
+  "license": "MIT",
+  "author": "Steve McMaster",
+  "type": "module",
+  "bin": {
+    "cfmcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "dev": "tsc --watch",
+    "prepack": "npm run build",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:package": "node scripts/smoke-package.mjs",
+    "changeset": "changeset",
+    "version-packages": "changeset version && npm install --package-lock-only --ignore-scripts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.1.0",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

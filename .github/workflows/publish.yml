@@ -1,0 +1,143 @@
+name: Publish
+
+# Releases cfmcp with changesets and npm staged publishing (see README.md › Releasing):
+# - while changesets are pending on main, opens or updates the "Version Packages" pull request
+#   (branch changeset-release/main), which bumps the version and writes CHANGELOG.md;
+# - once that pull request is merged, stages the new version on npm (`npm stage publish`), tags
+#   the commit v<version> and creates a GitHub Release. The version reaches the registry only
+#   after a maintainer approves the stage with 2FA (`npm stage approve <id>` or npmjs.com).
+# Any other push to main finds the version already tagged or on npm and stops there.
+# The trusted publisher on npmjs.com is registered against this filename: don't rename it.
+on:
+  push:
+    branches: [main]
+  # Re-runs a failed staging of the version on main.
+  workflow_dispatch:
+
+permissions:
+  contents: write # the version branch, tags and releases
+  pull-requests: write # the Version Packages pull request
+  id-token: write # npm trusted publishing (OIDC)
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tags, so the release check sees versions that were already staged.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - run: npm ci
+
+      # Creates or updates the Version Packages pull request while changesets are pending; does
+      # nothing otherwise (no publish-script: this workflow stages and tags itself, below).
+      # CHANGESETS_GITHUB_TOKEN (a fine-grained PAT or GitHub App token with Contents and Pull
+      # requests read/write) makes the commit and the pull request, so CI runs on them; GitHub runs
+      # no workflows for ones made with the default token, which is the fallback. The action also
+      # hands this token to the version script, for @changesets/changelog-github.
+      - name: Version Packages pull request
+        uses: changesets/action@v2
+        with:
+          version-script: npm run version-packages
+          github-token: ${{ secrets.CHANGESETS_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+
+      # publish=true when no changeset is pending (empty ones aside), the version has no v<version>
+      # tag and isn't on npm, i.e. right after the Version Packages pull request is merged. The
+      # action leaves the version branch checked out, so go back to the pushed commit first.
+      - name: Check whether to release
+        id: release
+        run: |
+          git checkout --force "$GITHUB_SHA"
+          node scripts/release.mjs status
+
+      - name: Typecheck
+        if: steps.release.outputs.publish == 'true'
+        run: npm run typecheck
+
+      # Fails before staging when CHANGELOG.md has no entry for the version.
+      - name: Release notes
+        if: steps.release.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: node scripts/release.mjs notes "$VERSION" "$RUNNER_TEMP/changelog.md"
+
+      # Builds, packs and smoke-tests the package, keeping the tested tarball for the stage step.
+      - name: Build, pack and smoke-test
+        if: steps.release.outputs.publish == 'true'
+        id: pack
+        run: |
+          node scripts/smoke-package.mjs "$RUNNER_TEMP/pack"
+          echo "tarball=$(ls "$RUNNER_TEMP"/pack/*.tgz)" >> "$GITHUB_OUTPUT"
+
+      # `npm stage` needs npm >= 11.15.0.
+      - name: Upgrade npm
+        if: steps.release.outputs.publish == 'true'
+        run: npm install -g npm@^11.15.0 && npm --version
+
+      # Staging never asks for 2FA. Auth is trusted publishing (OIDC, no secret) once it's set up
+      # on npmjs.com. NPM_TOKEN is only for the very first release: a trusted publisher can't be
+      # registered until the package exists. Delete the secret once trusted publishing works.
+      - name: Stage on npm
+        if: steps.release.outputs.publish == 'true'
+        id: stage
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if [ -n "$NODE_AUTH_TOKEN" ]; then echo "Authenticating with the NPM_TOKEN secret"; else echo "Authenticating with trusted publishing (OIDC)"; fi
+          npm stage publish "$TARBALL" --access public --tag latest
+
+          # The stage ID, for the release notes. `npm stage list` can't use an OIDC token, so this
+          # only works with NPM_TOKEN; otherwise approvers find the stage on npmjs.com.
+          STAGE_ID=""
+          if [ -n "$NODE_AUTH_TOKEN" ] && npm stage list cfmcp --json > "$RUNNER_TEMP/stage-list.json" 2>/dev/null; then
+            STAGE_ID="$(node -e '
+              const [file, version] = process.argv.slice(1);
+              const items = [].concat(JSON.parse(require("fs").readFileSync(file, "utf8")));
+              const match = items
+                .filter((i) => i.version === version)
+                .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+                .at(-1);
+              if (match?.id) console.log(match.id);
+            ' "$RUNNER_TEMP/stage-list.json" "$VERSION" || true)"
+          fi
+          echo "stage_id=$STAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "Staged cfmcp@$VERSION${STAGE_ID:+ (stage $STAGE_ID)}: it reaches npm once a maintainer approves it with 2FA."
+
+      # The default token is enough here: the tag is meant to trigger nothing.
+      - name: Tag and create the GitHub Release
+        if: steps.release.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          STAGE_ID: ${{ steps.stage.outputs.stage_id }}
+        run: |
+          {
+            if [ -n "$STAGE_ID" ]; then
+              APPROVE="\`npm stage approve $STAGE_ID\`"
+            else
+              APPROVE="\`npm stage list cfmcp\`, then \`npm stage approve <id>\`"
+            fi
+            echo "> [!IMPORTANT]"
+            echo "> \`cfmcp@$VERSION\` is staged on npm and isn't installable until a maintainer approves it with 2FA: $APPROVE (npm >= 11.15.0), or the Staged Packages tab on npmjs.com."
+            echo
+            cat "$RUNNER_TEMP/changelog.md"
+          } > "$RUNNER_TEMP/release-notes.md"
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"

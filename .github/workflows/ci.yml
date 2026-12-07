@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Typecheck, changeset and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history, so the changeset check can diff against the base branch.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # A pull request that changes what ships (src/, tsconfig.json, package.json) must add a
+      # changeset for cfmcp, or an empty one. Not the Version Packages pull request, which consumes
+      # the changesets. See README.md › Releasing.
+      - name: Check for a changeset
+        if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
+        run: node scripts/check-changeset.mjs "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Builds, packs, checks the tarball's contents, installs it into a clean directory and starts
+      # the installed binary over stdio.
+      - name: Package smoke test
+        run: npm run smoke:package
+
+  live:
+    name: Live API smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Calls every tool against api.curse.tools and Modpack Index: an outage or rate limit there
+    # shouldn't block a merge, so this job is advisory.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm run smoke
