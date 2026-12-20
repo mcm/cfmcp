@@ -1,6 +1,6 @@
 {
   "name": "cfmcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "MCP server (stdio) for the CurseForge API: search Minecraft mods and modpacks, resolve dependencies, check mod lists and build modpack manifests",
   "keywords": [
     "mcp",
