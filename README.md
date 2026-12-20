@@ -10,9 +10,9 @@ An MCP server (stdio) for the CurseForge API, built for agents that search for M
 Requires Node.js 20 or later. Register the server with an MCP client. For Claude Code:
 
 ```sh
-claude mcp add curseforge -- npx -y cfmcp
+claude mcp add curseforge -- npx -y @iamthemcmaster/cfmcp
 # with an official key:
-claude mcp add curseforge -e CF_API_TOKEN=your-key -- npx -y cfmcp
+claude mcp add curseforge -e CF_API_TOKEN=your-key -- npx -y @iamthemcmaster/cfmcp
 ```
 
 Or in a JSON config (Claude Desktop, `.mcp.json`, etc.):
@@ -22,7 +22,7 @@ Or in a JSON config (Claude Desktop, `.mcp.json`, etc.):
   "mcpServers": {
     "curseforge": {
       "command": "npx",
-      "args": ["-y", "cfmcp"],
+      "args": ["-y", "@iamthemcmaster/cfmcp"],
       "env": { "CF_API_TOKEN": "optional" }
     }
   }
@@ -117,8 +117,8 @@ npm run changeset -- --empty
    smoke-tests the package. It then runs `npm stage publish` on the tested tarball, tags the
    commit `v<version>` and creates a GitHub Release with the changelog entry.
 3. A maintainer approves the stage with 2FA, either with `npm stage approve <stage-id>` (npm
-   11.15.0 or later; `npm stage list cfmcp` shows the ID) or from the **Staged Packages** tab on
-   npmjs.com. Until then the version can't be installed. To discard it, run
+   11.15.0 or later; `npm stage list @iamthemcmaster/cfmcp` shows the ID) or from the **Staged
+   Packages** tab on npmjs.com. Until then the version can't be installed. To discard it, run
    `npm stage reject <stage-id>`.
 
 If staging fails, re-run the workflow from the Actions tab (`workflow_dispatch`). It skips any
