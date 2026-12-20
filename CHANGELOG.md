@@ -1,4 +1,4 @@
-# cfmcp
+# @iamthemcmaster/cfmcp
 
 ## 0.1.0
 

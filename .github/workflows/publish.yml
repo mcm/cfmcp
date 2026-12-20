@@ -98,13 +98,14 @@ jobs:
           TARBALL: ${{ steps.pack.outputs.tarball }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
+          PKG_NAME="$(node -p 'require("./package.json").name')"
           if [ -n "$NODE_AUTH_TOKEN" ]; then echo "Authenticating with the NPM_TOKEN secret"; else echo "Authenticating with trusted publishing (OIDC)"; fi
           npm stage publish "$TARBALL" --access public --tag latest
 
           # The stage ID, for the release notes. `npm stage list` can't use an OIDC token, so this
           # only works with NPM_TOKEN; otherwise approvers find the stage on npmjs.com.
           STAGE_ID=""
-          if [ -n "$NODE_AUTH_TOKEN" ] && npm stage list cfmcp --json > "$RUNNER_TEMP/stage-list.json" 2>/dev/null; then
+          if [ -n "$NODE_AUTH_TOKEN" ] && npm stage list "$PKG_NAME" --json > "$RUNNER_TEMP/stage-list.json" 2>/dev/null; then
             STAGE_ID="$(node -e '
               const [file, version] = process.argv.slice(1);
               const items = [].concat(JSON.parse(require("fs").readFileSync(file, "utf8")));
@@ -116,7 +117,7 @@ jobs:
             ' "$RUNNER_TEMP/stage-list.json" "$VERSION" || true)"
           fi
           echo "stage_id=$STAGE_ID" >> "$GITHUB_OUTPUT"
-          echo "Staged cfmcp@$VERSION${STAGE_ID:+ (stage $STAGE_ID)}: it reaches npm once a maintainer approves it with 2FA."
+          echo "Staged $PKG_NAME@$VERSION${STAGE_ID:+ (stage $STAGE_ID)}: it reaches npm once a maintainer approves it with 2FA."
 
       # The default token is enough here: the tag is meant to trigger nothing.
       - name: Tag and create the GitHub Release
@@ -127,14 +128,15 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           STAGE_ID: ${{ steps.stage.outputs.stage_id }}
         run: |
+          PKG_NAME="$(node -p 'require("./package.json").name')"
           {
             if [ -n "$STAGE_ID" ]; then
               APPROVE="\`npm stage approve $STAGE_ID\`"
             else
-              APPROVE="\`npm stage list cfmcp\`, then \`npm stage approve <id>\`"
+              APPROVE="\`npm stage list $PKG_NAME\`, then \`npm stage approve <id>\`"
             fi
             echo "> [!IMPORTANT]"
-            echo "> \`cfmcp@$VERSION\` is staged on npm and isn't installable until a maintainer approves it with 2FA: $APPROVE (npm >= 11.15.0), or the Staged Packages tab on npmjs.com."
+            echo "> \`$PKG_NAME@$VERSION\` is staged on npm and isn't installable until a maintainer approves it with 2FA: $APPROVE (npm >= 11.15.0), or the Staged Packages tab on npmjs.com."
             echo
             cat "$RUNNER_TEMP/changelog.md"
           } > "$RUNNER_TEMP/release-notes.md"

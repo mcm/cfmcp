@@ -5,13 +5,14 @@
 // Usage: node scripts/smoke-package.mjs [keep-dir]
 // With keep-dir, the tested tarball is copied there (so CI publishes exactly what was tested).
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const keepDir = process.argv[2];
+const pkgName = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).name;
 const EXPECTED_TOOLS = 16;
 
 const work = mkdtempSync(path.join(tmpdir(), "cfmcp-smoke-"));
@@ -54,11 +55,11 @@ try {
   `;
   writeFileSync(path.join(app, "check.mjs"), check);
   const out = JSON.parse(execFileSync(process.execPath, ["check.mjs"], { cwd: app, encoding: "utf8", timeout: 60_000 }));
-  const version = JSON.parse(execFileSync(process.execPath, ["-p", "JSON.stringify(require('./node_modules/cfmcp/package.json').version)"], { cwd: app, encoding: "utf8" }));
+  const version = JSON.parse(execFileSync(process.execPath, ["-p", `JSON.stringify(require(${JSON.stringify(`./node_modules/${pkgName}/package.json`)}).version)`], { cwd: app, encoding: "utf8" }));
   if (out.server?.name !== "cfmcp") fail(`server reported name ${out.server?.name}`);
   if (out.server?.version !== version) fail(`server reported version ${out.server?.version}, package is ${version}`);
   if (out.tools.length !== EXPECTED_TOOLS) fail(`expected ${EXPECTED_TOOLS} tools, got ${out.tools.length}: ${out.tools.join(", ")}`);
-  console.log(`Installed binary started: cfmcp ${version}, ${out.tools.length} tools`);
+  console.log(`Installed binary started: ${pkgName}@${version}, ${out.tools.length} tools`);
 
   if (keepDir) {
     mkdirSync(keepDir, { recursive: true });
